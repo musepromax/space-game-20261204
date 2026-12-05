@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<title>Stellar Drift — a space exploration game</title>
+<style>
+  :root { --panel: rgba(8, 14, 28, 0.82); --line: rgba(120, 180, 255, 0.35); --ink: #dfe9ff; --dim: #8fa3c8; --amber: #ffc857; --green: #7be495; --red: #ff6b6b; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #04060d; font-family: "Segoe UI", system-ui, -apple-system, sans-serif; color: var(--ink); }
+  #game { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: crosshair; }
+  #status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; backdrop-filter: blur(3px); }
+  #hud { position: fixed; top: 12px; left: 12px; padding: 10px 14px; min-width: 300px; pointer-events: none; }
+  #hud .row { display: flex; align-items: baseline; gap: 8px; margin: 2px 0; font-size: 14px; }
+  #hud .label { color: var(--dim); width: 74px; flex: none; font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; }
+  #hud .val { font-weight: 600; font-variant-numeric: tabular-nums; }
+  #fuelbar { flex: 1; height: 10px; background: rgba(255,255,255,0.12); border-radius: 5px; overflow: hidden; }
+  #fuel-fill { height: 100%; width: 100%; background: linear-gradient(90deg, #ffb347, #ffc857); transition: width 0.2s; }
+  #fuel-fill.low { background: linear-gradient(90deg, #ff5a5a, #ff6b6b); }
+  #timer.warn { color: var(--red); }
+  #objective { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--line); font-size: 12.5px; color: var(--dim); }
+  #objective b { color: var(--ink); }
+
+  #logpanel { position: fixed; top: 12px; right: 12px; width: 320px; max-height: 46vh; padding: 10px 12px; overflow: hidden; pointer-events: none; }
+  #logpanel h2 { margin: 0 0 6px; font-size: 12px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--dim); font-weight: 600; }
+  #log-list { list-style: none; margin: 0; padding: 0; font-size: 13px; line-height: 1.45; }
+  #log-list li { margin: 3px 0; }
+  #log-list .t { color: var(--dim); font-variant-numeric: tabular-nums; margin-right: 6px; }
+  #log-list li.good { color: var(--green); }
+  #log-list li.bad { color: var(--red); }
+  #log-list li.info { color: var(--ink); }
+
+  #hint { position: fixed; left: 50%; bottom: 12px; transform: translateX(-50%); padding: 7px 14px; font-size: 13px; color: var(--dim); white-space: nowrap; pointer-events: none; }
+  #hint b { color: var(--ink); }
+  #dock-prompt { position: fixed; left: 50%; bottom: 56px; transform: translateX(-50%); padding: 8px 16px; font-size: 14px; color: #0a0f1c; background: var(--amber); border-radius: 8px; font-weight: 700; display: none; }
+  #toast { position: fixed; left: 50%; top: 76px; transform: translateX(-50%); padding: 8px 18px; font-size: 15px; font-weight: 600; color: var(--amber); display: none; }
+
+  #overlay { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(2, 4, 10, 0.55); z-index: 10; }
+  #overlay.hidden { display: none; }
+  #card { max-width: 620px; margin: 16px; padding: 28px 32px; text-align: center; }
+  #card h1 { margin: 0 0 4px; font-size: 44px; letter-spacing: 0.14em; color: #fff; text-shadow: 0 0 24px rgba(90, 160, 255, 0.8); }
+  #card h2 { margin: 0 0 14px; font-size: 15px; font-weight: 400; color: var(--amber); letter-spacing: 0.2em; text-transform: uppercase; }
+  #card p { margin: 8px 0; font-size: 15px; line-height: 1.55; color: var(--ink); }
+  #card .keys { font-size: 13.5px; color: var(--dim); }
+  #card .keys b { color: var(--ink); }
+  #start-btn { margin-top: 16px; padding: 12px 34px; font-size: 17px; font-weight: 700; letter-spacing: 0.06em; color: #081020; background: var(--amber); border: none; border-radius: 10px; cursor: pointer; }
+  #start-btn:hover { filter: brightness(1.1); }
+  #end-stats { font-size: 14px; color: var(--dim); }
+  #end-stats b { color: var(--ink); }
+</style>
+</head>
+<body>
+<canvas id="game" aria-label="Stellar Drift: pilot a survey ship across the Aureline system, scan planets, dock to collect relics and ore"></canvas>
+<p id="status" role="status" aria-live="polite"></p>
+
+<div id="hud" class="panel">
+  <div class="row"><span class="label">Fuel</span><div id="fuelbar"><div id="fuel-fill"></div></div><span class="val" id="fuel-text">100</span></div>
+  <div class="row"><span class="label">Hull</span><span class="val" id="hull-text">100</span><span class="label" style="width:auto;margin-left:10px">Credits</span><span class="val" id="credits-text">0</span></div>
+  <div class="row"><span class="label">Ore</span><span class="val" id="ore-text">0</span><span class="label" style="width:auto;margin-left:10px">Relics</span><span class="val" id="relics-text">0 / 5</span></div>
+  <div class="row"><span class="label">Surveyed</span><span class="val" id="survey-text">0 / 7</span><span class="label" style="width:auto;margin-left:10px">Time</span><span class="val" id="timer">06:00</span></div>
+  <div id="objective">Objective: recover <b>5 relics</b> or survey <b>all 7 worlds</b> before the window closes.</div>
+</div>
+
+<div id="logpanel" class="panel">
+  <h2>Discovery Log</h2>
+  <ul id="log-list"></ul>
+</div>
+
+<div id="toast" class="panel"></div>
+<div id="dock-prompt"></div>
+<div id="hint" class="panel"><b>W A S D</b> thrust &amp; steer &nbsp;·&nbsp; <b>Click</b> scan / set course &nbsp;·&nbsp; <b>E</b> dock &nbsp;·&nbsp; <b>Q</b> scan nearest &nbsp;·&nbsp; <b>Wheel</b> zoom &nbsp;·&nbsp; <b>P</b> pause</div>
+
+<div id="overlay">
+  <div id="card" class="panel">
+    <h1>STELLAR DRIFT</h1>
+    <h2>Survey of the Aureline System</h2>
+    <p id="overlay-body">You are the survey pilot of the <b>SS Wayfarer</b>, alone in the Aureline system with one
+    six-minute window. Chart seven worlds, dock at stations and planets, and bring home the
+    five lost relics of the First Expedition — before your fuel or your time runs out.</p>
+    <p class="keys"><b>W / ↑</b> thrust &nbsp; <b>A D / ← →</b> steer &nbsp; <b>S / ↓</b> brake<br>
+    <b>Click a world</b> to scan it when close &nbsp; <b>E</b> dock to collect &nbsp; <b>Q</b> scan nearest<br>
+    Refuel at <b>Ashen Quay</b> · sell ore at <b>The Lantern</b> · beware the asteroid belt and solar flares.</p>
+    <div id="end-stats"></div>
+    <button id="start-btn">Launch Expedition</button>
+  </div>
+</div>
+
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>
